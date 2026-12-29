@@ -1,0 +1,39 @@
+name: 一人一帖检查
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const author = issue.user.login;
+            if (author === owner) return;
+            const q = `repo:${owner}/${repo} is:issue is:open author:${author}`;
+            const res = await github.rest.search.issuesAndPullRequests({ q, per_page: 100 });
+            const others = res.data.items.filter(i => i.number !== issue.number && !i.pull_request);
+            const titleOk = /还剩|剩余|次|uses left|remaining/i.test(issue.title);
+            let msgs = [];
+            if (others.length > 0) {
+              msgs.push(`你好，互助池一人一帖，你已经有开放帖 #${others[0].number} 了，这帖先关闭啦，请在原帖里更新剩余次数。谢谢分享！`);
+            }
+            if (!titleOk) {
+              msgs.push(`你好，麻烦在标题里补上邀请码的剩余次数（比如「还剩3次」），方便找码的新人判断，谢谢分享！`);
+            }
+            if (msgs.length === 0) return;
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: issue.number,
+              body: msgs.join('\n\n')
+            });
+            if (others.length > 0) {
+              await github.rest.issues.update({
+                owner, repo, issue_number: issue.number, state: 'closed'
+              });
+            }
